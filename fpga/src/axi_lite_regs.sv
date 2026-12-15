@@ -30,9 +30,7 @@ module axi_lite_regs (
     logic [63:0] reg_src_addr;  // 0x10
     logic [63:0] reg_dest_data; // 0x18
 
-endmodule
-
-logic       awready;
+    logic       awready;
     logic       bvalid;
     logic [4:0] awaddr;
 
@@ -110,3 +108,5 @@ logic       awready;
             endcase
         end
     end
+
+endmodule
