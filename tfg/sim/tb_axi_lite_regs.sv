@@ -99,8 +99,8 @@ module tb_axi_lite_regs;
       do @(posedge clk);
       while (!(S_AXI_AWREADY && S_AXI_WREADY));
       @(negedge clk);
-      S_AXI_AWVALID <= 1'b0;
-      S_AXI_WVALID  <= 1'b0;
+      S_AXI_AWVALID = 1'b0;
+      S_AXI_WVALID  = 1'b0;
 
       if(bready_delay > 0) begin  // We simulate backpressure by leaving BREADY = 0 for bready_delay cicles
         repeat (bready_delay) begin
@@ -121,7 +121,7 @@ module tb_axi_lite_regs;
         $display("[ERROR] BRESP incorrect (%b) in addr 0x%02h",S_AXI_BRESP, addr);
         errors++;
       end
-      @(posedge clk);
+      @(negedge clk);
       S_AXI_BREADY <= 1'b0;
     endtask
 
@@ -208,7 +208,7 @@ module tb_axi_lite_regs;
     test_number = 3;
     $display("[TEST %0d] Partial WSTRB mask and WSTRB=0", test_number);
 
-    axi_write(5'h04, 64'hAAAABBBB00000000, 8'hF0); // Write only the upper 4 bytes, plus 5'h04 is not aligned to 64-bit but addr[4:3] == 00 (5'h04 = 00100, same as 5'h00 = 00000)
+    axi_write(5'h00, 64'hAAAABBBB00000000, 8'hF0); // Write only the upper 4 bytes
     axi_read_check(5'h00, 64'hAAAABBBB89ABCDEF); // Lower 4 bytes should remain unchanged (89ABCDEF)
 
     axi_write(5'h00, 64'h0000111122223333, 8'h00); // WSTRB=0, write aborted and should be ignored
@@ -219,7 +219,7 @@ module tb_axi_lite_regs;
     $display("[TEST %0d] AWVALID and WVALID out of sync", test_number);
     @(negedge clk);
     S_AXI_AWADDR  = 5'h10;
-    S_AXI_AWVALID = 1'b1;
+    S_AXI_AWVALID = 1'b1;  // We force AWVALID=1 and WVALID=0 for a 2 cycles, to check that the slave doesnt accept the address until WVALID=1
     S_AXI_WVALID  = 1'b0;
     S_AXI_BREADY  = 1'b1;
     repeat (2) begin
@@ -232,13 +232,13 @@ module tb_axi_lite_regs;
     @(negedge clk);
     S_AXI_WDATA   = 64'h0123456789ABCDEF; // Overwrites previous value in 5'h10 (AAAAAAAAAAAAAAAA)
     S_AXI_WSTRB   = 8'hFF;
-    S_AXI_WVALID  = 1'b1;
+    S_AXI_WVALID  = 1'b1;  // Now we complete de handshake and the slave should accept the write
     do @(posedge clk);
     while (!(S_AXI_AWREADY && S_AXI_WREADY));
     @(negedge clk);
     S_AXI_AWVALID = 1'b0;
     S_AXI_WVALID  = 1'b0;
-    @(posedge clk);
+    do @(posedge clk);
     while (!(S_AXI_BVALID && S_AXI_BREADY));
     if (S_AXI_BRESP !== 2'b00) begin
       $display("[ERROR] BRESP incorrect (%b) in addr 0x%02h",S_AXI_BRESP, 5'h10);
@@ -248,13 +248,57 @@ module tb_axi_lite_regs;
     S_AXI_BREADY = 1'b0;
     axi_read_check(5'h10, 64'h0123456789ABCDEF);
 
+    // ---Test 5: Backpressure simulation in channels B and R---
+    test_number = 5;
+    $display("[TEST %0d] Backpressure simulation", test_number);
+    axi_write(5'h18, 64'hFFFFFFFFFFFFFFFF, 8'hFF, 3); // Delay BREADY by 3 cycles, overwriting previous value in 5'h18 (5555555555555555)
+    axi_read_check(5'h18, 64'hFFFFFFFFFFFFFFFF, 3); // Delay RREADY by 3 cycles (ARADDR flips to ~addr during delay and, if correctly implemented, it shouldnt affect the read value)
 
+    // ---Test 6: Read and write in the same cycle---
+    test_number = 6;
+    $display("[TEST %0d] Read and write in the same cycle", test_number);
+    @(negedge clk);
+    S_AXI_AWADDR  = 5'h00;
+    S_AXI_AWVALID = 1'b1;
+    S_AXI_WDATA   = 64'hFFFFFFFFFFFFFFFF; // Overwrites previous value in 5'h00 (AAAABBBB89ABCDEF)
+    S_AXI_WSTRB   = 8'hFF;
+    S_AXI_WVALID  = 1'b1;
+    S_AXI_ARADDR  = 5'h00;
+    S_AXI_ARVALID = 1'b0; // We delay ARVALID by 1 cycle so AWREADY and WREADY rise first
+    S_AXI_RREADY  = 1'b1;
+    S_AXI_BREADY  = 1'b1;
 
+    @(posedge clk); // AWREADY and WREADY rise on this edge
+    @(negedge clk);
+    S_AXI_ARVALID = 1'b1; // Now ARREADY, AWREADY and WREADY are 1 at the same time
 
+    @(posedge clk); // Both write and read handshakes fire on this edge
+    @(negedge clk);
+    S_AXI_AWVALID = 1'b0;
+    S_AXI_WVALID  = 1'b0;
+    S_AXI_ARVALID = 1'b0;
 
+    @(posedge clk); // Both responses should be ready together
+    if (S_AXI_BVALID !== 1'b1 || S_AXI_BRESP !== 2'b00 ||
+        S_AXI_RVALID !== 1'b1 || S_AXI_RRESP !== 2'b00 ||
+        S_AXI_RDATA !== 64'hAAAABBBB89ABCDEF) begin  // The read should return the old value, while the register is being overwritten by the write
+      $display("[ERROR] Collision failed: BVALID=%b BRESP=%b RVALID=%b RRESP=%b RDATA=0x%016h (expected 0x%016h)", S_AXI_BVALID, S_AXI_BRESP, S_AXI_RVALID, S_AXI_RRESP, S_AXI_RDATA, 64'hAAAABBBB89ABCDEF);
+      errors++;
+    end
+    @(negedge clk);
+    S_AXI_BREADY = 1'b0;
+    S_AXI_RREADY = 1'b0;
+
+    axi_read_check(5'h00, 64'hFFFFFFFFFFFFFFFF); // Verify that the write has been completed and the register now contains the new value
+
+    // ---Summary of tests---
+    repeat (5) @(posedge clk);  // Wait for a few cycles
+    if (errors == 0 && proto_errors == 0)
+      $display("[TESTBENCH PASSED] All tests passed successfully");
+    else
+      $display("[TESTBENCH FAILED] %0d errors", errors + proto_errors);
+
+    $finish;
   end
-
-
-
 
   endmodule
