@@ -172,7 +172,7 @@ module tb_axi_lite_regs;
   initial begin
     // ---Test 1: Reset (check that xVALID is 0 after reset and that all registers are clean)---
     test_number = 1;
-    $display("[TEST %0d] Reset", test_number);
+    $display("---TEST %0d: Reset---", test_number);
     aresetn = 1'b0;
     repeat (5) @(posedge clk);  // Wait for a few cycles
     if (S_AXI_BVALID !== 1'b0 || S_AXI_RVALID !== 1'b0) begin
@@ -188,7 +188,7 @@ module tb_axi_lite_regs;
 
     // ---Test 2: 64-bit write and read---
     test_number = 2;
-    $display("[TEST %0d] 64-bit write and read", test_number);
+    $display("---TEST %0d: 64-bit write and read---", test_number);
     axi_write(5'h00, 64'h0123456789ABCDEF, 8'hFF);  // To check byte order / swapped bytes
     axi_write(5'h08, 64'hFFFFFFFFFFFFFFFF, 8'hFF);  // To check bits stuck at 0 and full 64 bit width
     axi_write(5'h10, 64'hAAAAAAAAAAAAAAAA, 8'hFF);  // To check shorts between adjacent bits (1010 pattern)
@@ -206,7 +206,7 @@ module tb_axi_lite_regs;
     // 5'h10: 64'hAAAAAAAAAAAAAAAA
     // 5'h18: 64'h5555555555555555
     test_number = 3;
-    $display("[TEST %0d] Partial WSTRB mask and WSTRB=0", test_number);
+    $display("---TEST %0d: Partial WSTRB mask and WSTRB=0---", test_number);
 
     axi_write(5'h00, 64'hAAAABBBB00000000, 8'hF0); // Write only the upper 4 bytes
     axi_read_check(5'h00, 64'hAAAABBBB89ABCDEF); // Lower 4 bytes should remain unchanged (89ABCDEF)
@@ -216,7 +216,7 @@ module tb_axi_lite_regs;
 
     // ---Test 4: AWVALID arrives earlier than WVALID---
     test_number = 4;
-    $display("[TEST %0d] AWVALID and WVALID out of sync", test_number);
+    $display("---TEST %0d: AWVALID and WVALID out of sync---", test_number);
     @(negedge clk);
     S_AXI_AWADDR  = 5'h10;
     S_AXI_AWVALID = 1'b1;  // We force AWVALID=1 and WVALID=0 for a 2 cycles, to check that the slave doesnt accept the address until WVALID=1
@@ -250,13 +250,13 @@ module tb_axi_lite_regs;
 
     // ---Test 5: Backpressure simulation in channels B and R---
     test_number = 5;
-    $display("[TEST %0d] Backpressure simulation", test_number);
+    $display("---TEST %0d: Backpressure simulation---", test_number);
     axi_write(5'h18, 64'hFFFFFFFFFFFFFFFF, 8'hFF, 3); // Delay BREADY by 3 cycles, overwriting previous value in 5'h18 (5555555555555555)
     axi_read_check(5'h18, 64'hFFFFFFFFFFFFFFFF, 3); // Delay RREADY by 3 cycles (ARADDR flips to ~addr during delay and, if correctly implemented, it shouldnt affect the read value)
 
     // ---Test 6: Read and write in the same cycle---
     test_number = 6;
-    $display("[TEST %0d] Read and write in the same cycle", test_number);
+    $display("---TEST %0d: Read and write in the same cycle---", test_number);
     @(negedge clk);
     S_AXI_AWADDR  = 5'h00;
     S_AXI_AWVALID = 1'b1;
